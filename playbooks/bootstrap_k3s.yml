@@ -1,0 +1,38 @@
+---
+- name: Configurazione comune
+  hosts: k3s
+  become: true
+  roles:
+    - common_config
+
+- name: Installazione k3s
+  hosts: k3s
+  become: true
+  vars:
+    k3s_version: v1.31.2+k3s1
+    k3s_token: "{{ vault_k3s_token | default('my-secret-token') }}"
+    k3s_server_ip: "{{ hostvars[groups['k3s_server'][0]].ansible_host }}"
+  roles:
+    - k3s_install
+  tasks:
+    - name: Crea directory output
+      file:
+        path: "{{ playbook_dir }}/../output"
+        state: directory
+      delegate_to: localhost
+      run_once: true
+
+    - name: Recupera kubeconfig
+      ansible.builtin.fetch:
+        src: /etc/rancher/k3s/k3s.yaml
+        dest: "{{ playbook_dir }}/../output/kubeconfig_{{ inventory_hostname }}.yaml"
+        flat: yes
+      when: inventory_hostname in groups['k3s_server']
+
+    - name: Correggi indirizzo server
+      ansible.builtin.lineinfile:
+        path: "{{ playbook_dir }}/../output/kubeconfig_{{ inventory_hostname }}.yaml"
+        regexp: '^(\\s*server:\\s+).*'
+        line: '\1https://{{ hostvars[inventory_hostname].ansible_host }}:6443'
+        backrefs: true
+      when: inventory_hostname in groups['k3s_server']

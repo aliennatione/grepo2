@@ -1,0 +1,10 @@
+common_config_timezone: Europe/Rome
+common_config_ssh_user: "{{ ansible_user }}"
+common_config_ssh_port: 22
+common_config_allow_ssh_passwords: false
+common_config_firewall_allowed_ports:
+  - 22
+  - 6443
+  - 80
+  - 443
+common_config_auto_updates: true

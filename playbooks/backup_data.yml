@@ -1,0 +1,73 @@
+---
+- name: Backup Persistent Data with Restic
+  hosts: k3s
+  become: true
+  vars:
+    restic_repo: "{{ vault_restit_repo | default('s3:https://s3.eu-central-1.amazonaws.com/mio-bucket/k3s-backup') }}"
+    restic_password: "{{ vault_restit_password }}"
+    restic_cache_dir: /var/cache/restic
+    backup_paths:
+      - /mnt/data
+    restic_excludes:
+      - "*.tmp"
+      - "lost+found"
+
+  pre_tasks:
+    - name: Install Restic
+      apt:
+        name: restic
+        state: present
+        update_cache: true
+
+    - name: Create Restic cache directory
+      file:
+        path: "{{ restic_cache_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+
+  tasks:
+    - name: Initialize Restic repository (idempotent)
+      command: restic init --repo="{{ restic_repo }}" --password-stdin
+      environment:
+        AWS_ACCESS_KEY_ID: "{{ vault_aws_access_key | default(omit) }}"
+        AWS_SECRET_ACCESS_KEY: "{{ vault_aws_secret_key | default(omit) }}"
+      args:
+        stdin: "{{ restic_password }}"
+      register: restic_init
+      failed_when: "'already exists' not in restic_init.stderr and restic_init.rc != 0"
+      changed_when: "'created restic repository' in restic_init.stdout"
+
+    - name: Run Restic backup
+      command: |
+        restic backup
+        --repo="{{ restic_repo }}"
+        --password-stdin
+        --cache-dir="{{ restic_cache_dir }}"
+        {% for path in backup_paths %}
+        {{ path }}
+        {% endfor %}
+        {% for excl in restic_excludes %}
+        --exclude="{{ excl }}"
+        {% endfor %}
+      environment:
+        AWS_ACCESS_KEY_ID: "{{ vault_aws_access_key | default(omit) }}"
+        AWS_SECRET_ACCESS_KEY: "{{ vault_aws_secret_key | default(omit) }}"
+      args:
+        stdin: "{{ restic_password }}"
+        chdir: /
+
+    - name: Prune old snapshots
+      command: |
+        restic forget
+        --repo="{{ restic_repo }}"
+        --password-stdin
+        --keep-last 7
+        --keep-daily 30
+        --prune
+      environment:
+        AWS_ACCESS_KEY_ID: "{{ vault_aws_access_key | default(omit) }}"
+        AWS_SECRET_ACCESS_KEY: "{{ vault_aws_secret_key | default(omit) }}"
+      args:
+        stdin: "{{ restic_password }}"

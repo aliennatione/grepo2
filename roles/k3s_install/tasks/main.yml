@@ -1,0 +1,7 @@
+- name: Include server tasks if in k3s_server group
+  ansible.builtin.include_tasks: server.yml
+  when: inventory_hostname in groups['k3s_server']
+
+- name: Include agent tasks if in k3s_agents group
+  ansible.builtin.include_tasks: agent.yml
+  when: inventory_hostname in groups['k3s_agents']

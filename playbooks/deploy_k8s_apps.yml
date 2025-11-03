@@ -1,0 +1,32 @@
+---
+- name: Deploy Base Components and Applications to k3s Cluster
+  hosts: localhost
+  connection: local
+  vars:
+    kubeconfig_path: "{{ playbook_dir }}/../output/kubeconfig_{{ k3s_server_hostname }}.yaml"
+    k3s_server_hostname: "{{ groups['k3s_server'][0] }}"
+    manifests_base_dir: "{{ playbook_dir }}/../manifests/base"
+    manifests_apps_dir: "{{ playbook_dir }}/../manifests/apps"
+
+  tasks:
+    - name: Fail if kubeconfig does not exist
+      ansible.builtin.assert:
+        that:
+          - "{{ kubeconfig_path is file }}"
+        fail_msg: "Kubeconfig non trovato in {{ kubeconfig_path }}. Assicurati che bootstrap_k3s.yml sia stato eseguito."
+
+    - name: Apply base cluster components
+      kubernetes.core.k8s:
+        state: present
+        src: "{{ item }}"
+        kubeconfig: "{{ kubeconfig_path }}"
+      loop: "{{ query('filetree', manifests_base_dir) | selectattr('path', 'match', '.*\\.yaml') | map(attribute='src') | list }}"
+      when: manifests_base_dir is directory
+
+    - name: Apply application manifests
+      kubernetes.core.k8s:
+        state: present
+        src: "{{ item }}"
+        kubeconfig: "{{ kubeconfig_path }}"
+      loop: "{{ query('filetree', manifests_apps_dir) | selectattr('path', 'match', '.*\\.yaml') | map(attribute='src') | list }}"
+      when: manifests_apps_dir is directory
